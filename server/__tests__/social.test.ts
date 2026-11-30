@@ -134,7 +134,9 @@ describe('shares', () => {
     const b = await person(app, 'b@club.com', 'bravo');
     const c = await person(app, 'c@club.com', 'charlie');
     const pub = await share(app, a.cookie, 'tactic', 'public');
+    app.advance(10);
     const unl = await share(app, a.cookie, 'tactic', 'unlisted', tactic('t2', 'Secret drill'));
+    app.advance(10);
     const fol = await share(app, a.cookie, 'board', 'followers');
     expect(pub.id).toMatch(/^[\w-]{12}$/);
     await app.call('POST', 'users/alpha/follow', { cookie: b.cookie });
