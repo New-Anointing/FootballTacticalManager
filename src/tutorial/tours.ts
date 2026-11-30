@@ -170,6 +170,13 @@ export const TOURS: Tour[] = [
         before: () => tactics(),
       },
       {
+        target: 'share',
+        fallback: 'account',
+        title: 'Share with other coaches',
+        body: 'Share sends the tactic or board you have open to other coaches as a link: public, followers only, or unlisted. They can watch it and save their own copy.\n\nFeed shows what the coaches you follow have shared. Choose a username in the account menu so people can find and follow you.',
+        before: () => tactics(),
+      },
+      {
         target: 'help',
         title: 'Help is always here',
         body: 'Open this menu any time to replay a tour or check the keyboard shortcuts. Enjoy your coaching!',
