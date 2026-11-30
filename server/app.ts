@@ -2,7 +2,11 @@ import { migrate } from './db.js';
 import { HttpError, checkOrigin, json, type Ctx } from './http.js';
 import { changePassword, deleteAccount, me, signIn, signOut, signUp } from './auth.js';
 import { sync } from './sync.js';
-import { deleteUser, listUsers, recentEvents, setDisabled, stats } from './admin.js';
+import { deleteUser, listShares, listUsers, recentEvents, removeShare, setDisabled, stats } from './admin.js';
+import {
+  countSave, createShare, discover, feed, follow, getFollowers, getFollowing, getMyProfile, getProfile, getProfileShares,
+  getShare, like, myShares, searchUsers, stopShare, unfollow, unlike, updateMyProfile, updateShare,
+} from './social.js';
 
 type Handler = (ctx: Ctx, req: Request, ...params: string[]) => Promise<Response>;
 
@@ -23,6 +27,27 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   ['POST', /^admin\/users\/([\w-]{1,64})$/, setDisabled],
   ['DELETE', /^admin\/users\/([\w-]{1,64})$/, deleteUser],
   ['GET', /^admin\/events$/, recentEvents],
+  ['GET', /^admin\/shares$/, listShares],
+  ['DELETE', /^admin\/shares\/([\w-]{1,64})$/, removeShare],
+  ['GET', /^profile$/, getMyProfile],
+  ['POST', /^profile$/, updateMyProfile],
+  ['GET', /^users$/, searchUsers],
+  ['GET', /^users\/(\w{1,40})$/, getProfile],
+  ['GET', /^users\/(\w{1,40})\/shares$/, getProfileShares],
+  ['GET', /^users\/(\w{1,40})\/followers$/, getFollowers],
+  ['GET', /^users\/(\w{1,40})\/following$/, getFollowing],
+  ['POST', /^users\/(\w{1,40})\/follow$/, follow],
+  ['DELETE', /^users\/(\w{1,40})\/follow$/, unfollow],
+  ['POST', /^shares$/, createShare],
+  ['GET', /^shares\/mine$/, myShares],
+  ['GET', /^shares\/([\w-]{6,64})$/, getShare],
+  ['POST', /^shares\/([\w-]{6,64})$/, updateShare],
+  ['DELETE', /^shares\/([\w-]{6,64})$/, stopShare],
+  ['POST', /^shares\/([\w-]{6,64})\/like$/, like],
+  ['DELETE', /^shares\/([\w-]{6,64})\/like$/, unlike],
+  ['POST', /^shares\/([\w-]{6,64})\/saved$/, countSave],
+  ['GET', /^feed$/, feed],
+  ['GET', /^discover$/, discover],
 ];
 
 /** The route below /api/, from the path or, after a rewrite, from ?path=. */

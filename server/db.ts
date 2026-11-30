@@ -4,7 +4,7 @@ export interface Db {
 }
 
 /** Bump when the schema below changes; every statement must stay idempotent (IF NOT EXISTS). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Item tables that sync: one row per tactic / board, deletes kept as tombstones. */
 export const ITEM_TABLES = ['tactics', 'boards'] as const;
@@ -65,6 +65,43 @@ export const SCHEMA: string[] = [
     at bigint NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS auth_attempts_key ON auth_attempts(key, at)`,
+  // ---- Profiles, follows and shares (version 2) ----
+  // A public name is optional until the user shares or follows; unique without regard to case.
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS username text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users (lower(username))`,
+  `CREATE TABLE IF NOT EXISTS follows (
+    follower_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    followee_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at bigint NOT NULL,
+    PRIMARY KEY (follower_id, followee_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id, created_at)`,
+  // A share is a snapshot of one tactic or board. Stopping a share (or an admin removing it) keeps the row
+  // without its data, so the link can say it is no longer shared.
+  `CREATE TABLE IF NOT EXISTS shares (
+    id text PRIMARY KEY,
+    owner_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind text NOT NULL,
+    source_id text NOT NULL,
+    name text NOT NULL DEFAULT '',
+    data jsonb,
+    visibility text NOT NULL,
+    created_at bigint NOT NULL,
+    published_at bigint NOT NULL,
+    deleted_at bigint,
+    removed_by_admin boolean NOT NULL DEFAULT false,
+    save_count int NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS shares_owner ON shares(owner_id, published_at)`,
+  `CREATE INDEX IF NOT EXISTS shares_published ON shares(published_at)`,
+  `CREATE TABLE IF NOT EXISTS share_likes (
+    share_id text NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+    user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at bigint NOT NULL,
+    PRIMARY KEY (share_id, user_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS schema_version (id int PRIMARY KEY, version int NOT NULL)`,
 ];
 
