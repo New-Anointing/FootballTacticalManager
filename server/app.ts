@@ -1,6 +1,6 @@
 import { migrate } from './db.js';
 import { HttpError, checkOrigin, json, type Ctx } from './http.js';
-import { changePassword, me, signIn, signOut, signUp } from './auth.js';
+import { changePassword, deleteAccount, me, signIn, signOut, signUp } from './auth.js';
 import { sync } from './sync.js';
 import { deleteUser, listUsers, recentEvents, setDisabled, stats } from './admin.js';
 
@@ -16,6 +16,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   ['POST', /^auth\/signin$/, signIn],
   ['POST', /^auth\/signout$/, signOut],
   ['POST', /^auth\/password$/, changePassword],
+  ['POST', /^auth\/delete$/, deleteAccount],
   ['POST', /^sync$/, sync],
   ['GET', /^admin\/stats$/, stats],
   ['GET', /^admin\/users$/, listUsers],

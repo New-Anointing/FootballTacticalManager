@@ -104,6 +104,20 @@ describe('accounts', () => {
     expect((await app.call('POST', 'auth/password', { body: { currentPassword: 'x', newPassword: 'yyyyyyyyy' } })).status).toBe(401);
   });
 
+  it('lets a user delete their own account with their password', async () => {
+    const app = await testApp();
+    const { cookie } = await signUp(app, 'leaving@club.com', 'leaving password');
+    await app.call('POST', 'sync', { cookie, body: { changes: { tactics: [{ id: 't1', name: 'T', updatedAt: 1, data: {} }] } } });
+    expect((await app.call('POST', 'auth/delete', { cookie, body: { password: 'wrong password' } })).status).toBe(400);
+    expect((await app.call('POST', 'auth/delete', { body: { password: 'leaving password' } })).status).toBe(401);
+    const ok = await app.call('POST', 'auth/delete', { cookie, body: { password: 'leaving password' } });
+    expect(ok.status).toBe(200);
+    expect(await app.ctx.db.query('SELECT 1 FROM users')).toEqual([]);
+    expect(await app.ctx.db.query('SELECT 1 FROM tactics')).toEqual([]);
+    expect((await app.call('GET', 'auth/me', { cookie })).body.user).toBeNull();
+    expect((await app.call('POST', 'auth/signup', { body: { email: 'leaving@club.com', password: 'a new password' } })).status).toBe(201);
+  });
+
   it('refuses cross-site posts and non-JSON bodies', async () => {
     const app = await testApp();
     const cross = await app.call('POST', 'auth/signin', {

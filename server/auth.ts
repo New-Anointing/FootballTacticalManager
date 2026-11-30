@@ -219,3 +219,22 @@ export async function changePassword(ctx: Ctx, req: Request): Promise<Response> 
   await logEvent(ctx, s.user.id, 'password_changed');
   return json({ ok: true });
 }
+
+/** Delete your own account and everything in it; needs the password again. */
+export async function deleteAccount(ctx: Ctx, req: Request): Promise<Response> {
+  const s = await requireSession(ctx, req);
+  const body = await readJson(req);
+  const limits = [LIMITS.signinEmail(s.user.email), LIMITS.signinIp(clientIp(req))];
+  if (await limited(ctx, limits)) throw new HttpError(429, TOO_MANY);
+  const rows = await ctx.db.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id = $1', [s.user.id]);
+  const password = typeof body.password === 'string' ? body.password : '';
+  const hash = rows[0]?.password_hash;
+  if (!hash || password.length > MAX_PASSWORD || !(await verifyPassword(password, hash))) {
+    await recordAttempt(ctx, limits);
+    throw new HttpError(400, 'The password is not right.');
+  }
+  // Sessions, tactics, boards and activity go with it (ON DELETE CASCADE).
+  await ctx.db.query('DELETE FROM users WHERE id = $1', [s.user.id]);
+  await logEvent(ctx, null, 'account_deleted');
+  return withCookies(json({ ok: true }), [sessionCookie(req, '', 0)]);
+}
