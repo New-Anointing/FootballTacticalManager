@@ -164,6 +164,12 @@ export const TOURS: Tour[] = [
         before: () => board(),
       },
       {
+        target: 'account',
+        title: 'Your account (optional)',
+        body: 'Everything saves in this browser without an account. Sign in or create a free account to keep your tactics and boards on all your devices: changes sync by themselves, even after working offline.\n\nThe dot shows the sync status: green is up to date.',
+        before: () => tactics(),
+      },
+      {
         target: 'help',
         title: 'Help is always here',
         body: 'Open this menu any time to replay a tour or check the keyboard shortcuts. Enjoy your coaching!',

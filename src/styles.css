@@ -55,7 +55,7 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 button.ghost { background: transparent; border-color: transparent; }
 button.danger { color: var(--error); }
 button.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-input[type='text'], input[type='number'], input[type='password'], select, textarea {
+input[type='text'], input[type='number'], input[type='password'], input[type='email'], input[type='search'], select, textarea {
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -299,3 +299,84 @@ kbd {
   .timeline { padding: 8px 16px; }
   .pitch-wrap { padding: 6px; }
 }
+
+/* Account menu */
+.account { position: relative; display: flex; }
+.account-btn { display: flex; align-items: center; gap: 7px; max-width: 240px; }
+.account-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-initial { display: none; font-weight: 700; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--good); }
+.sync-dot.busy { background: var(--warn); }
+.sync-dot.bad { background: var(--error); }
+.account-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; width: 260px; display: flex; flex-direction: column; gap: 4px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.account-menu button { text-align: left; }
+.account-who { display: flex; flex-direction: column; gap: 2px; padding: 2px 2px 6px; overflow-wrap: anywhere; }
+.account-status { font-size: 12px; color: var(--muted); padding: 6px 8px; border-radius: 8px; background: var(--panel-2); margin-bottom: 4px; }
+.account-status.bad { color: var(--error); }
+.auth-modal { width: min(400px, 100%); }
+.auth-switch { margin-bottom: 8px; display: flex; }
+.auth-switch button { flex: 1; }
+.tight-input > button { flex: 0 0 auto; }
+.form-error { color: var(--error); font-size: 13px; margin: 10px 0 0; }
+.form-ok { color: var(--good); font-size: 13px; margin: 10px 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) {
+  .account-initial { display: inline; }
+  .account-btn { padding: 4px 8px; gap: 5px; }
+  .topbar { gap: 6px; }
+  .topbar .actions { gap: 4px; }
+  .account-menu { position: fixed; top: 52px; left: 16px; right: 16px; width: auto; }
+  .admin-chart-scroll { overflow-x: auto; }
+  .admin-chart svg { min-width: 560px; }
+}
+
+/* Admin portal */
+.admin { position: fixed; inset: 0; z-index: 70; background: var(--bg); overflow-y: auto; }
+.admin-top {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.admin-top .actions { margin-left: auto; display: flex; gap: 6px; }
+.admin-body { max-width: 1200px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.admin-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.admin-tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.admin-tile-value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.admin-chart { margin: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.admin-chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.admin-chart-readout { margin-left: auto; font-variant-numeric: tabular-nums; }
+.admin-chart svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+.admin-chart .bar { fill: var(--accent); }
+.admin-chart .bar.hover { fill: color-mix(in srgb, var(--accent) 70%, var(--text)); }
+.admin-chart .grid { stroke: var(--border); stroke-width: 1; opacity: 0.6; }
+.admin-chart .baseline { stroke: var(--muted); stroke-width: 1; }
+.admin-chart .axis { fill: var(--muted); font-size: 10px; }
+.admin-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.admin-users, .admin-events { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; min-width: 0; }
+.admin-section-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.admin-section-head h2 { margin: 4px 0; }
+.admin-section-head input { max-width: 240px; }
+.admin-table-wrap { overflow-x: auto; margin-top: 8px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.admin-table th, .admin-table td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--border); white-space: nowrap; }
+.admin-table thead th { border-top: none; }
+.admin-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-table tr.disabled td { color: var(--muted); }
+.admin-table .tag { margin-left: 6px; }
+.th-sort { background: none; border: none; padding: 0; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.admin-row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.admin-row-actions button { padding: 3px 8px; font-size: 12px; }
+.admin-events ul { list-style: none; margin: 0; padding: 0; }
+.admin-events li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.admin-events li:first-child { border-top: none; }
+.admin-events li > span { overflow-wrap: anywhere; }
+.admin-events time { white-space: nowrap; }
+@media (max-width: 860px) {
+  .admin-cols { grid-template-columns: 1fr; }
+  .admin-top .wide { display: none; }
+  .admin-body { padding: 12px 16px; }
+}
+.linkish { background: none; border: none; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 12px; }
+.danger-zone { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--border); }

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useBoards, useCurrentBoard } from './boardStore';
+import { AccountMenu } from './account/AccountMenu';
+import { startSync } from './account/sync';
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { BoardMode } from './components/board/BoardMode';
 import { HelpDialog, WelcomeDialog } from './tutorial/HelpDialog';
@@ -91,6 +93,23 @@ function useShortcuts() {
 
 // The 3D engine is only downloaded the first time someone switches to 3D.
 const Pitch3D = lazy(() => import('./components/Pitch3D'));
+// So is the admin portal, which only the admin ever opens.
+const AdminPortal = lazy(() => import('./admin/AdminPortal'));
+
+/** True while the address ends in #/admin. */
+function useAdminRoute(): [boolean, () => void] {
+  const [on, setOn] = useState(() => location.hash === '#/admin');
+  useEffect(() => {
+    const onHash = () => setOn(location.hash === '#/admin');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const close = () => {
+    history.replaceState(null, '', location.pathname + location.search);
+    setOn(false);
+  };
+  return [on, close];
+}
 
 export default function App() {
   const { current, stepIndex, playbackView, time, tab, setTab, update, presenting, setPlaying, settings } = useStore();
@@ -110,8 +129,10 @@ export default function App() {
       return 'dark';
     }
   });
+  const [adminOpen, closeAdmin] = useAdminRoute();
   usePlayback();
   useShortcuts();
+  useEffect(() => startSync(), []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -158,6 +179,7 @@ export default function App() {
               {report.score} · {report.grade}
             </span>
           )}
+          <AccountMenu />
           <button className="help-btn" onClick={() => setHelpOpen(true)} title="Help and tutorials" aria-label="Help and tutorials" data-tour="help">?</button>
           <button className="ghost" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle light / dark">{theme === 'dark' ? '☀' : '☾'}</button>
           <button onClick={() => setShowSettings(true)}>Settings</button>
@@ -211,6 +233,11 @@ export default function App() {
       {!welcomed && !touring && <WelcomeDialog />}
       {helpOpen && <HelpDialog />}
       <TourOverlay />
+      {adminOpen && (
+        <Suspense fallback={<div className="admin"><p className="muted" style={{ padding: 20 }}>Loading…</p></div>}>
+          <AdminPortal onClose={closeAdmin} />
+        </Suspense>
+      )}
     </div>
   );
 }
