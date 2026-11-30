@@ -45,10 +45,11 @@ function tactics(tab?: PanelTab, view3d = false) {
   if (tab) app().setTab(tab);
 }
 
-function board() {
+function board(view3d = false) {
   calm();
   boards().setMode('board');
   boards().setTool('select');
+  if (!!app().settings.board3d !== view3d) app().setSettings({ board3d: view3d });
 }
 
 const currentStep = () => app().current.steps[app().stepIndex];
@@ -162,6 +163,13 @@ export const TOURS: Tour[] = [
         title: 'The tactics board',
         body: 'Drag players, the ball, cones and goals anywhere, draw runs, passes and zones, and export a picture for your players. The board tour in the help menu shows everything it can do.',
         before: () => board(),
+      },
+      {
+        target: 'board-view-toggle',
+        mobile: 'board',
+        title: 'The board in 3D',
+        body: 'Switch the board to 3D to see your players standing on a real pitch, with your arrows and zones on the grass. Pick a camera, let it orbit, or tap a player to see the picture through their eyes.\n\nEditing stays in 2D; in 3D you can still drag a player to a new spot.',
+        before: () => board(true),
       },
       {
         target: 'account',
@@ -335,6 +343,13 @@ export const TOURS: Tour[] = [
         title: 'Share it',
         body: 'Export PNG saves a picture to send to your players. Present opens a full-screen board you can still draw on, for the dressing room.',
         before: () => board(),
+      },
+      {
+        target: 'board-view-toggle',
+        mobile: 'board',
+        title: 'The board in 3D',
+        body: 'Switch the board to 3D to see your players standing on a real pitch, with your arrows and zones on the grass. Pick a camera, let it orbit, or tap a player to see the picture through their eyes.\n\nEditing stays in 2D; in 3D you can still drag a player to a new spot.',
+        before: () => board(true),
       },
       {
         target: 'help',

@@ -45,10 +45,11 @@ A web app for coaches and managers to **design, animate and analyse football tac
   - Full pitch or either half, any format from 4v4 to 11v11; the layout turns vertical automatically on a phone held upright.
   - Several saved boards, undo/redo, **Export PNG** to share with players, and **Present** for a full-screen board you can still draw on.
   - **Open on board** (in the Tactics toolbar) copies the moment on screen, with its runs and pass, onto a new board.
+  - **3D board**: the **2D / 3D** switch at the start of the board toolbar shows the board on a 3D pitch: players in kit stand idle (breathing, looking at the ball, or facing their set angle), with the ball, cones, poles, mini goals and dummies, and every arrow, line, zone and note painted on the grass. It follows the board's pitch size, full pitch or half, and upright layout. Cameras: TV, Tactical, Top, Behind goal, a slow Orbit, Free (drag / pinch), and Player: tap any player to see the board through their eyes (or over their shoulder). Drawing and editing stay in 2D; turn on **Move** in 3D to drag players across the grass (one undo step each). Works in Present mode, and loads on demand like the tactics 3D view.
 - **Tutorials.** First-time visitors get a welcome screen offering a short guided tour; the **?** button at the top replays any tour and lists the keyboard shortcuts. A spotlight walks through each part of the screen with Back / Next (or the arrow keys), and works on phones too.
   - *Quick tour* (2 min): the whole app, from the library to the analysis, the assistant coach and the board.
   - *Build your first tactic* (4 min, hands-on): it waits while you drag a player, add a step, draw a run and a pass, write a coaching note and press Play, then shows the analysis.
-  - *The tactics board* (2 min): pieces, arrows and drawing, squad and bench, line-ups, boards, export and present.
+  - *The tactics board* (2 min): pieces, arrows and drawing, squad and bench, line-ups, boards, export, present and the 3D board.
 - **Accounts and sync (optional).** The app works fully without an account, saving in the browser as before. **Sign in** (top right) to create a free account with an email and password; your tactics and boards then sync to the account and appear on every device you sign in on.
   - Changes go up a couple of seconds after you make them; the app checks for changes from other devices every minute, when you come back to the tab and when the connection returns. Working offline is fine: changes wait and sync on reconnect. The dot on the account button shows the status (green: up to date, amber: changes waiting or offline, red: a problem).
   - If two devices edit the same tactic, the later edit wins; deleting on one device deletes everywhere. Built-in library tactics are never uploaded, and neither are settings or the Claude API key.
@@ -110,6 +111,8 @@ src/
   tutorial/     guided tours (tours.ts), spotlight overlay, welcome and help dialogs
   three/        3D view: scene (stadium, players with a running animation, ball, cameras),
                 pitch texture, and the camera / animation maths (views.ts)
+                boardScene.ts maps a board to the scene; marksTexture.ts paints its drawings
+                (geometry shared with the 2D board in model/boardDraw.ts)
 server/        API: auth, sessions and rate limits, sync, admin, schema (Postgres)
 api/           the Vercel function that hands /api requests to server/
 ```

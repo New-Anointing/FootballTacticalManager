@@ -41,7 +41,7 @@ export function stadiumLayout(p: PitchSpec) {
   return { goalDepth, off, gap, rise, deep, front: p.width / 2 + off + gap };
 }
 
-export type CameraPreset = 'broadcast' | 'tactical' | 'behind' | 'top' | 'follow' | 'player' | 'free';
+export type CameraPreset = 'broadcast' | 'tactical' | 'behind' | 'top' | 'follow' | 'orbit' | 'player' | 'free';
 
 export const CAMERA_PRESETS: { id: CameraPreset; label: string; title: string }[] = [
   { id: 'broadcast', label: 'TV', title: 'Broadcast camera from the stand, following the ball' },
@@ -104,7 +104,7 @@ const THREE_DEG = Math.PI / 180;
  * coordinates. Sizes scale with the pitch so a futsal court and a full pitch both frame
  * well; on a tall screen (a phone held upright) the cameras pull back to keep the play in.
  */
-export function cameraView(preset: Exclude<CameraPreset, 'free' | 'player'>, p: PitchSpec, focus: V3, aspect = 16 / 9): CameraView {
+export function cameraView(preset: Exclude<CameraPreset, 'free' | 'player' | 'orbit'>, p: PitchSpec, focus: V3, aspect = 16 / 9): CameraView {
   const L = p.length;
   const W = p.width;
   const fx = Math.max(-L / 2, Math.min(L / 2, focus.x));
@@ -297,4 +297,75 @@ export function povCamera(s: PovState, mode: PovMode, scale: number): CameraView
   const look = gazeDir({ yaw: s.yaw, pitch: s.pitch * 0.7 - 0.06 });
   const reach = 18;
   return { position, target: { x: s.eye.x + look.x * reach, y: s.eye.y + look.y * reach, z: s.eye.z + look.z * reach }, fov: POV_FOV.shoulder };
+}
+
+// ---------------------------------------------------------------------------------------
+// Framing part of the pitch (the tactics board shows the full pitch or one half)
+
+/** The stretch of the pitch to frame (metres along it) and whether home attacks up the screen. */
+export interface PitchFrame {
+  x0: number;
+  x1: number;
+  vertical: boolean;
+}
+
+export const fullFrame = (p: PitchSpec): PitchFrame => ({ x0: 0, x1: p.length, vertical: false });
+
+/** The framed area's corners on the grass (world), with a margin. */
+export function frameCorners(p: PitchSpec, f: PitchFrame, margin: number): V3[] {
+  const out: V3[] = [];
+  for (const x of [f.x0 - margin, f.x1 + margin]) for (const z of [-(p.width / 2 + margin), p.width / 2 + margin]) out.push({ x: x - p.length / 2, y: 0, z });
+  return out;
+}
+
+/** Back the camera away from `target` along `dir` (unit) until every corner is in shot. */
+function fitAlong(corners: V3[], target: V3, dir: V3, fov: number, aspect: number, start: number): number {
+  let d = start;
+  for (let k = 0; k < 120; k++) {
+    const cam = { position: { x: target.x + dir.x * d, y: target.y + dir.y * d, z: target.z + dir.z * d }, target, fov };
+    if (corners.every((c) => seesPoint(cam, aspect, c))) return d;
+    d *= 1.04;
+  }
+  return d;
+}
+
+const unit = (v: V3): V3 => {
+  const l = Math.hypot(v.x, v.y, v.z) || 1;
+  return { x: v.x / l, y: v.y / l, z: v.z / l };
+};
+
+/**
+ * The high cameras framed on part of the pitch: "tactical" (from the near side, or from
+ * behind our goal when the board is upright) and "top" (straight down; up on the screen is
+ * the far touchline, or the goal home attack when upright, as on the 2D board).
+ */
+export function framedView(preset: 'tactical' | 'top', p: PitchSpec, f: PitchFrame, aspect = 16 / 9): CameraView {
+  const margin = Math.max(2, p.length * 0.03);
+  const corners = frameCorners(p, f, margin);
+  const target = { x: (f.x0 + f.x1) / 2 - p.length / 2, y: 0, z: 0 };
+  const fov = preset === 'top' ? 45 : 40;
+  let dir: V3;
+  if (preset === 'top') dir = unit(f.vertical ? { x: -0.035, y: 1, z: 0 } : { x: 0, y: 1, z: 0.035 });
+  else {
+    const e = 54 * THREE_DEG;
+    dir = f.vertical ? { x: -Math.cos(e), y: Math.sin(e), z: 0 } : { x: 0, y: Math.sin(e), z: Math.cos(e) };
+  }
+  const d = fitAlong(corners, target, dir, fov, aspect, p.length * 0.2);
+  return { position: { x: target.x + dir.x * d, y: dir.y * d, z: target.z + dir.z * d }, target, fov };
+}
+
+/**
+ * A camera circling the framed area slowly, for looking at a static board from every
+ * side. `angle` 0 is the near touchline (the broadcast side); it turns anticlockwise seen from above.
+ */
+export function orbitView(p: PitchSpec, f: PitchFrame, angle: number, aspect = 16 / 9): CameraView {
+  const fov = 42;
+  const e = 30 * THREE_DEG;
+  const target = { x: (f.x0 + f.x1) / 2 - p.length / 2, y: 0, z: 0 };
+  const dir = { x: Math.sin(angle) * Math.cos(e), y: Math.sin(e), z: Math.cos(angle) * Math.cos(e) };
+  // Fit the area as seen from the near side and keep that distance all the way round, so
+  // the camera circles rather than pumping in and out.
+  const side = { x: 0, y: Math.sin(e), z: Math.cos(e) };
+  const d = fitAlong(frameCorners(p, f, 0), target, side, fov, aspect, p.length * 0.2) * (aspect < 1 ? 0.8 : 0.92);
+  return { position: { x: target.x + dir.x * d, y: dir.y * d, z: target.z + dir.z * d }, target, fov };
 }

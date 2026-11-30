@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type PointerEvent as RPoin
 import { useBoards, type PlaceItem } from '../../boardStore';
 import { dist } from '../../engine/geometry';
 import { boardViewBox, pieceRadius, playerText, type Board, type BoardDrawing, type BoardPiece } from '../../model/board';
+import { arrowHeadPoints, trimmedEnds, wavyPoints } from '../../model/boardDraw';
 import { pitchFor } from '../../model/pitch';
 import type { Vec } from '../../model/types';
 import { useStore } from '../../store';
@@ -36,58 +37,9 @@ function smoothD(points: Vec[]): string {
   return `${d} L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
 }
 
-/** A wavy line along the points, for dribbles. */
-function wavyD(points: Vec[], amp: number, wave: number): string {
-  const out: Vec[] = [];
-  let travelled = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
-    const len = dist(a, b);
-    if (len < 1e-6) continue;
-    const ux = (b.x - a.x) / len;
-    const uy = (b.y - a.y) / len;
-    const steps = Math.max(2, Math.ceil(len / (wave / 8)));
-    for (let k = 0; k <= steps; k++) {
-      const s = (k / steps) * len;
-      // Fade the wave out at both ends so the arrow starts and finishes on the line.
-      const total = travelled + s;
-      const off = Math.sin((total / wave) * Math.PI * 2) * amp * Math.min(1, s / wave, (len - s) / wave + (i < points.length - 1 ? 1 : 0));
-      out.push({ x: a.x + ux * s - uy * off, y: a.y + uy * s + ux * off });
-    }
-    travelled += len;
-  }
-  return pathD(out);
-}
-
-/** Shorten the start / end of a line when it begins or finishes on a piece. */
-function trimmed(points: Vec[], pieces: BoardPiece[], r: number): Vec[] {
-  if (points.length < 2) return points;
-  const out = points.map((p) => ({ ...p }));
-  const onPiece = (pt: Vec) => pieces.find((pc) => Math.hypot(pc.x - pt.x, pc.y - pt.y) < 0.3);
-  const cut = (i: number, j: number, by: number) => {
-    const a = out[i];
-    const b = out[j];
-    const d = dist(a, b);
-    if (d > by * 1.5) out[i] = { x: a.x + ((b.x - a.x) / d) * by, y: a.y + ((b.y - a.y) / d) * by };
-  };
-  if (onPiece(out[0])) cut(0, 1, r * 1.1);
-  if (onPiece(out[out.length - 1])) cut(out.length - 1, out.length - 2, r * 1.15);
-  return out;
-}
-
 function arrowHead(points: Vec[], size: number, color: string): ReactNode {
-  if (points.length < 2) return null;
-  const b = points[points.length - 1];
-  let a = points[points.length - 2];
-  for (let k = points.length - 2; k >= 0 && dist(a, b) < size * 0.5; k--) a = points[k];
-  const d = dist(a, b) || 1;
-  const ux = (b.x - a.x) / d;
-  const uy = (b.y - a.y) / d;
-  const base = { x: b.x - ux * size, y: b.y - uy * size };
-  const w = size * 0.55;
-  const pts = [b, { x: base.x - uy * w, y: base.y + ux * w }, { x: base.x + uy * w, y: base.y - ux * w }];
-  return <polygon points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={color} />;
+  const pts = arrowHeadPoints(points, size);
+  return pts ? <polygon points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={color} /> : null;
 }
 
 function DrawingView({
@@ -111,11 +63,11 @@ function DrawingView({
 }
 
 function shapeOf(d: BoardDrawing, board: Board, r: number, sw: number, color: string, halo: boolean, upright = ''): ReactNode {
-  const pts = d.kind === 'arrow' || d.kind === 'line' ? trimmed(d.points, board.pieces, r) : d.points;
+  const pts = d.kind === 'arrow' || d.kind === 'line' ? trimmedEnds(d.points, board.pieces, r) : d.points;
   switch (d.kind) {
     case 'arrow': {
       const style = d.style ?? 'run';
-      const body = style === 'dribble' ? wavyD(pts, r * 0.32, r * 1.5) : pts.length > 2 ? smoothD(pts) : pathD(pts);
+      const body = style === 'dribble' ? pathD(wavyPoints(pts, r * 0.32, r * 1.5)) : pts.length > 2 ? smoothD(pts) : pathD(pts);
       return (
         <g>
           <path

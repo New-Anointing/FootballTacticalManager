@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { pitchFor, type PitchSpec } from '../model/pitch';
 import type { TeamSide, Vec } from '../model/types';
+import type { Mark } from '../model/boardDraw';
+import { marksCanvasMap, paintMarks } from './marksTexture';
 import { apronFor, drawPitch } from './pitchTexture';
 import {
   ANKLE, applyAction, BALL_SPOT, cycleRate, facingFor, gaitPose, headPitch, HIP_HEIGHT, lookAngles, newPose, SHIN, smoothstep, THIGH, wrapAngle,
   type PlayerAction,
 } from './body';
 import {
-  cameraView, eyePoint, figureScale, gazeFor, goalHeight, POV_FOV, POV_RATES, povCamera, smoothPov, stadiumLayout, toWorld, turnTowards,
-  type CameraPreset, type PovMode, type PovState, type V3,
+  cameraView, eyePoint, figureScale, framedView, gazeFor, goalHeight, orbitView, POV_FOV, POV_RATES, povCamera, smoothPov, stadiumLayout, toWorld, turnTowards,
+  type CameraPreset, type PitchFrame, type PovMode, type PovState, type V3,
 } from './views';
 
 export interface Actor3D {
@@ -24,6 +26,21 @@ export interface Actor3D {
   action?: PlayerAction;
   /** Pitch point to turn towards during the action (where the ball goes / comes from). */
   face?: Vec;
+  /** Standing still: face this way (a heading, radians) instead of towards the ball. */
+  heading?: number;
+}
+
+/** Training kit on a tactics board: cones, poles, mini goals, dummies and spare balls. */
+export interface Prop3D {
+  id: string;
+  kind: 'cone' | 'pole' | 'goal' | 'mannequin' | 'ball';
+  x: number;
+  y: number;
+  /** three.js rotation about the vertical axis. */
+  yaw: number;
+  /** The board's piece radius (m): mini goals and dummies are sized from it, as in 2D. */
+  size: number;
+  color?: string;
 }
 
 export interface Arrow3D {
@@ -50,6 +67,8 @@ export interface Snapshot3D {
   /** During playback positions are shown exactly; otherwise players move smoothly to new spots. */
   playing: boolean;
   arrows: Arrow3D[];
+  /** Tactics board: kit standing on the pitch. */
+  props?: Prop3D[];
 }
 
 /** The player view: whose eyes to see through, and how. */
@@ -140,6 +159,7 @@ class Figure {
   private ballAhead = 0;
   phase = Math.random() * Math.PI * 2;
   placed = false;
+  private turned = false;
 
   constructor(parts: Parts, kit: Kit, skin: THREE.Material, hair: THREE.Material, boots: THREE.Material, scale: number) {
     const s = scale;
@@ -248,10 +268,12 @@ class Figure {
       wanted = near ? this.moveDir : facingFor(this.moveDir, toBall, this.speed, this.heading);
       rate = 8;
     } else {
-      wanted = near ? this.heading : toBall;
+      wanted = actor.heading ?? (near ? this.heading : toBall);
       rate = 3;
     }
-    this.heading = turnTowards(this.heading, wanted, dt * rate);
+    // A player appearing on the pitch is already facing the right way.
+    this.heading = this.turned ? turnTowards(this.heading, wanted, dt * rate) : wanted;
+    this.turned = true;
     // Direction of travel relative to the way the body faces (forwards, sideways, back).
     const rel = this.moveDir - this.heading;
     const kd = 1 - Math.exp(-dt * 8);
@@ -508,6 +530,24 @@ export class Scene3D {
   private readonly sun: THREE.DirectionalLight;
   private readonly pitchGroup = new THREE.Group();
   private readonly arrowGroup = new THREE.Group();
+  private readonly propGroup = new THREE.Group();
+  private propKey = '';
+  private marks: Mark[] = [];
+  private marksKey = '';
+  private marksMesh?: THREE.Mesh;
+  /** Tactics board: the part of the pitch to frame, and which way up. */
+  private frame?: PitchFrame;
+  private orbitAngle = 0;
+  /** Tactics board: players can be dragged across the grass. */
+  editable = false;
+  /** Pick a player with a click in any camera (not only the player view). */
+  pickAnywhere = false;
+  /** Called when a player has been dragged to a new spot (pitch metres). */
+  onMoveActor?: (id: string, to: Vec) => void;
+  private drag?: { id: string; pointerId: number; x: number; y: number; moved: boolean; to?: Vec; grab: Vec };
+  /** Where a dropped player stands until the next snapshot confirms the move. */
+  private held?: { id: string; to: Vec };
+  private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly figures = new Map<string, Figure>();
   private readonly parts: Parts;
   private readonly skins: THREE.Material[];
@@ -574,7 +614,7 @@ export class Scene3D {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 2;
     this.scene.add(this.sun, this.sun.target);
-    this.scene.add(this.pitchGroup, this.arrowGroup);
+    this.scene.add(this.pitchGroup, this.arrowGroup, this.propGroup);
 
     this.parts = {
       thigh: new THREE.CapsuleGeometry(0.082, THIGH - 0.15, 4, 10),
@@ -601,7 +641,8 @@ export class Scene3D {
     // Dragging or zooming hands the camera to the user (Free); a click or tap without a
     // drag picks a player in the player view.
     const el = this.renderer.domElement;
-    el.addEventListener('pointerdown', this.onDown);
+    // Capture phase, so a drag that starts on a player is ours before the orbit controls see it.
+    el.addEventListener('pointerdown', this.onDown, { capture: true });
     el.addEventListener('pointermove', this.onMove);
     el.addEventListener('pointerup', this.onUp);
     el.addEventListener('pointercancel', this.onCancel);
@@ -622,29 +663,93 @@ export class Scene3D {
   };
 
   private onDown = (e: PointerEvent) => {
+    if (this.drag) return;
     if (this.down && this.down.id !== e.pointerId) this.takeOver(); // second finger: pinch
     this.down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (this.editable && e.button === 0 && this.preset !== 'player') {
+      const id = this.pick(e);
+      if (id) {
+        // Keep the player where they were grabbed relative to the pointer (a label or a
+        // head is grabbed above the feet), rather than jumping their feet to it.
+        const at = this.snapshot.players.find((a) => a.id === id);
+        const g = this.groundPoint(e);
+        const grab = at && g ? { x: at.x - g.x, y: at.y - g.y } : { x: 0, y: 0 };
+        this.drag = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, grab };
+        this.controls.enabled = false;
+        try {
+          this.renderer.domElement.setPointerCapture(e.pointerId);
+        } catch {
+          /* pointer already gone */
+        }
+      }
+    }
   };
 
+  /** The point on the grass under a screen point (pitch metres), kept on the grass round the pitch. */
+  private groundPoint(e: PointerEvent): Vec | undefined {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.ground, this.tmp);
+    if (!hit) return undefined;
+    return this.onGrass({ x: hit.x + this.pitch.length / 2, y: hit.z + this.pitch.width / 2 });
+  }
+
+  /** Keep a point on the grass round the pitch (pitch metres). */
+  private onGrass(v: Vec): Vec {
+    const p = this.pitch;
+    const m = apronFor(p) * 0.8;
+    return { x: Math.max(-m, Math.min(p.length + m, v.x)), y: Math.max(-m, Math.min(p.width + m, v.y)) };
+  }
+
+  private endDrag() {
+    if (!this.drag) return;
+    try {
+      this.renderer.domElement.releasePointerCapture(this.drag.pointerId);
+    } catch {
+      /* already released */
+    }
+    this.drag = undefined;
+    this.controls.enabled = true;
+  }
+
   private onMove = (e: PointerEvent) => {
+    const g = this.drag;
+    if (g && e.pointerId === g.pointerId) {
+      if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.moved = true;
+      const pt = g.moved ? this.groundPoint(e) : undefined;
+      if (pt) g.to = this.onGrass({ x: pt.x + g.grab.x, y: pt.y + g.grab.y });
+      return;
+    }
     if (this.down) {
       if (Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 6) {
         this.down = undefined;
         this.takeOver();
       }
-    } else if (this.preset === 'player' && e.pointerType === 'mouse') {
+    } else if ((this.preset === 'player' || this.pickAnywhere || this.editable) && e.pointerType === 'mouse') {
       this.renderer.domElement.style.cursor = this.pick(e) ? 'pointer' : '';
     }
   };
 
   private onCancel = () => {
     this.down = undefined;
+    this.endDrag();
   };
 
   private onUp = (e: PointerEvent) => {
+    const g = this.drag;
+    if (g && e.pointerId === g.pointerId) {
+      this.endDrag();
+      this.down = undefined;
+      if (g.moved && g.to) {
+        this.held = { id: g.id, to: g.to };
+        this.onMoveActor?.(g.id, g.to);
+      } else if (!g.moved) this.onPickPlayer?.(g.id);
+      return;
+    }
     const d = this.down;
     this.down = undefined;
-    if (!d || this.preset !== 'player') return;
+    if (!d || (this.preset !== 'player' && !this.pickAnywhere)) return;
     const id = this.pick(e);
     if (id) this.onPickPlayer?.(id);
   };
@@ -894,6 +999,8 @@ export class Scene3D {
       this.figures.clear();
       this.buildPitch();
       this.camPlaced = false;
+      this.propKey = '';
+      this.marksKey = '';
     }
     if (colorsChanged) {
       for (const k of Object.values(this.kits)) for (const m of Object.values(k)) m.dispose();
@@ -906,12 +1013,152 @@ export class Scene3D {
 
   setSnapshot(s: Snapshot3D) {
     this.snapshot = s;
+    this.held = undefined;
     this.syncFigures();
+    this.buildProps();
   }
 
   setCamera(preset: CameraPreset) {
     if (preset === 'player' && this.preset !== 'player') this.startPov();
+    if (preset === 'orbit' && this.preset !== 'orbit') {
+      // Start circling from where the camera is now.
+      const c = this.frameCentre();
+      this.orbitAngle = Math.atan2(this.camera.position.x - c.x, this.camera.position.z - c.z);
+    }
     this.preset = preset;
+  }
+
+  /** Tactics board: frame this part of the pitch (high cameras and orbit), upright or not. */
+  setFrame(frame: PitchFrame | undefined) {
+    this.frame = frame;
+  }
+
+  /** Tactics board: drawings to paint on the grass (pitch metres). */
+  setMarks(marks: Mark[]) {
+    this.marks = marks;
+    this.buildMarks();
+  }
+
+  private frameCentre(): V3 {
+    const f = this.frame;
+    return f ? { x: (f.x0 + f.x1) / 2 - this.pitch.length / 2, y: 0, z: 0 } : { x: 0, y: 0, z: 0 };
+  }
+
+  private buildMarks() {
+    const vertical = !!this.frame?.vertical;
+    const key = this.marks.length ? `${this.look.format}|${vertical}|${JSON.stringify(this.marks)}` : '';
+    if (key === this.marksKey) return;
+    this.marksKey = key;
+    if (this.marksMesh) {
+      this.scene.remove(this.marksMesh);
+      disposeTree(this.marksMesh);
+      this.marksMesh = undefined;
+    }
+    if (!key) return;
+    const p = this.pitch;
+    const map = marksCanvasMap(p, Math.min(3072, this.renderer.capabilities.maxTextureSize));
+    const canvas = document.createElement('canvas');
+    canvas.width = map.width;
+    canvas.height = map.height;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    paintMarks(g, map, this.marks, vertical);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const M = apronFor(p);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(p.length + 2 * M, p.width + 2 * M),
+      new THREE.MeshBasicMaterial({
+        map: tex, transparent: true, depthWrite: false, toneMapped: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.02;
+    mesh.renderOrder = 1;
+    this.marksMesh = mesh;
+    this.scene.add(mesh);
+  }
+
+  /** Cones, poles, mini goals, dummies and spare balls, rebuilt when the board's kit changes. */
+  private buildProps() {
+    const props = this.snapshot.props ?? [];
+    const key = `${this.look.format}|${JSON.stringify(props)}`;
+    if (key === this.propKey) return;
+    this.propKey = key;
+    for (const child of [...this.propGroup.children]) {
+      this.propGroup.remove(child);
+      disposeTree(child);
+    }
+    const p = this.pitch;
+    const sc = figureScale(p) * 1.3;
+    const white = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      parent.add(m);
+      return m;
+    };
+    for (const pr of props) {
+      const g = new THREE.Group();
+      const w = toWorld(p, pr);
+      g.position.set(w.x, 0, w.z);
+      g.rotation.y = pr.yaw;
+      if (pr.kind === 'cone') {
+        const mat = new THREE.MeshStandardMaterial({ color: pr.color ?? '#ff8c1a', roughness: 0.55 });
+        mesh(new THREE.CylinderGeometry(0.2 * sc, 0.2 * sc, 0.02 * sc, 20), mat, g, 0, 0.01 * sc);
+        mesh(new THREE.ConeGeometry(0.15 * sc, 0.36 * sc, 20), mat, g, 0, 0.19 * sc);
+      } else if (pr.kind === 'pole') {
+        const h = 1.6 * sc;
+        mesh(new THREE.CylinderGeometry(0.025 * sc, 0.025 * sc, h, 10), white, g, 0, h / 2);
+        mesh(new THREE.CylinderGeometry(0.12 * sc, 0.14 * sc, 0.05 * sc, 16), new THREE.MeshStandardMaterial({ color: '#222222' }), g, 0, 0.025 * sc);
+        const flag = new THREE.Shape();
+        flag.moveTo(0, 0);
+        flag.lineTo(0.42 * sc, -0.16 * sc);
+        flag.lineTo(0, -0.34 * sc);
+        flag.closePath();
+        const fm = mesh(new THREE.ShapeGeometry(flag), new THREE.MeshStandardMaterial({ color: pr.color ?? '#ffd54a', side: THREE.DoubleSide }), g, 0.02 * sc, h);
+        fm.rotation.y = 0;
+      } else if (pr.kind === 'goal') {
+        // Sized like the 2D board's mini goal: the mouth faces local +Z, the net behind it.
+        const gw = pr.size * 3.2;
+        const gd = pr.size * 1.1;
+        const gh = Math.min(2, gw * 0.36);
+        const r = Math.max(0.03, gw * 0.012);
+        for (const x of [-gw / 2, gw / 2]) mesh(new THREE.CylinderGeometry(r, r, gh, 10), white, g, x, gh / 2, gd / 2);
+        const bar = mesh(new THREE.CylinderGeometry(r, r, gw + 2 * r, 10), white, g, 0, gh, gd / 2);
+        bar.rotation.z = Math.PI / 2;
+        const pts: number[] = [];
+        const seg = (a: number[], b: number[]) => pts.push(...a, ...b);
+        const step = Math.max(0.15, gw / 24);
+        for (let x = -gw / 2; x <= gw / 2 + 1e-6; x += step) {
+          seg([x, 0, -gd / 2], [x, gh * 0.6, -gd / 2]);
+          seg([x, gh, gd / 2], [x, gh * 0.6, -gd / 2]);
+        }
+        for (let y = 0; y <= gh * 0.6 + 1e-6; y += step) seg([-gw / 2, y, -gd / 2], [gw / 2, y, -gd / 2]);
+        for (const x of [-gw / 2, gw / 2]) {
+          for (let k = 0; k <= 1 + 1e-6; k += 0.25) seg([x, 0, gd / 2 - gd * k], [x, gh - gh * 0.4 * k, gd / 2 - gd * k]);
+          seg([x, 0, gd / 2], [x, 0, -gd / 2]);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45 })));
+      } else if (pr.kind === 'mannequin') {
+        // A free-kick dummy: a flat body on a stake, shoulders along local X.
+        const mat = new THREE.MeshStandardMaterial({ color: pr.color ?? '#4dabf7', roughness: 0.6 });
+        const s2 = figureScale(p);
+        mesh(new THREE.CylinderGeometry(0.03 * s2, 0.03 * s2, 0.5 * s2, 8), new THREE.MeshStandardMaterial({ color: '#333333' }), g, 0, 0.25 * s2);
+        const body = mesh(new THREE.CapsuleGeometry(0.24 * s2, 0.85 * s2, 6, 14), mat, g, 0, 1.0 * s2);
+        body.scale.z = 0.3;
+        mesh(new THREE.SphereGeometry(0.13 * s2, 14, 10), mat, g, 0, 1.72 * s2);
+      } else if (pr.kind === 'ball') {
+        const br = 0.11 * (p.length <= 40 ? 1.35 : 1.7);
+        mesh(new THREE.SphereGeometry(br, 20, 14), new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.45 }), g, 0, br);
+      }
+      this.propGroup.add(g);
+    }
   }
 
   setPov(pov: Pov3D) {
@@ -1024,8 +1271,9 @@ export class Scene3D {
     for (const a of s.players) {
       const f = this.figures.get(a.id);
       if (!f) continue;
-      const to = toWorld(p, a);
-      f.update(to, dt, s.playing, ballW, a, s.ball?.owner === a.id, a.face ? toWorld(p, a.face) : undefined);
+      const moved = this.drag?.id === a.id ? this.drag.to : this.held?.id === a.id ? this.held.to : undefined;
+      const to = toWorld(p, moved ?? a);
+      f.update(to, dt, s.playing && !moved, ballW, a, s.ball?.owner === a.id, a.face ? toWorld(p, a.face) : undefined);
       const top = 2.2 * figureScale(p);
       f.label.position.set(f.root.position.x, top, f.root.position.z);
       const px = labelPx / Math.max(1, this.host.clientHeight);
@@ -1061,7 +1309,8 @@ export class Scene3D {
     } else if (this.ball) this.ball.visible = false;
     this.buildArrows();
     // Camera: glide to the chosen view; in Free the user drives it.
-    this.focus.lerp(new THREE.Vector3(ballW.x, 0, ballW.z), 1 - Math.exp(-dt * 2.2));
+    const fc = s.ball || !this.frame ? ballW : this.frameCentre();
+    this.focus.lerp(new THREE.Vector3(fc.x, 0, fc.z), 1 - Math.exp(-dt * 2.2));
     const subject = this.preset === 'player' && this.pov.player ? this.figures.get(this.pov.player) : undefined;
     const hide = subject && this.pov.mode === 'eyes' ? subject : undefined;
     if (hide !== this.headless) {
@@ -1073,8 +1322,17 @@ export class Scene3D {
     if (subject) {
       this.playerCamera(subject, ballW, dt);
     } else if (this.preset !== 'free') {
-      const preset = this.preset === 'player' ? 'follow' : this.preset;
-      const v = cameraView(preset, p, { x: this.focus.x, y: 0, z: this.focus.z }, this.camera.aspect);
+      const aspect = this.camera.aspect;
+      let v;
+      if (this.preset === 'orbit') {
+        this.orbitAngle += dt * 0.12;
+        v = orbitView(p, this.frame ?? { x0: 0, x1: p.length, vertical: false }, this.orbitAngle, aspect);
+      } else if (this.frame && (this.preset === 'tactical' || this.preset === 'top')) {
+        v = framedView(this.preset, p, this.frame, aspect);
+      } else {
+        const preset = this.preset === 'player' ? 'follow' : this.preset;
+        v = cameraView(preset, p, { x: this.focus.x, y: 0, z: this.focus.z }, aspect);
+      }
       const pos = new THREE.Vector3(v.position.x, v.position.y, v.position.z);
       const tgt = new THREE.Vector3(v.target.x, v.target.y, v.target.z);
       if (!this.camPlaced) {
@@ -1082,7 +1340,8 @@ export class Scene3D {
         this.camTarget.copy(tgt);
         this.camPlaced = true;
       }
-      const k = 1 - Math.exp(-dt * 3.2);
+      // Orbit moves on every frame: follow it closely so it doesn't lag behind.
+      const k = 1 - Math.exp(-dt * (this.preset === 'orbit' ? 8 : 3.2));
       this.camPos.lerp(pos, k);
       this.camTarget.lerp(tgt, k);
       this.camera.fov += (v.fov - this.camera.fov) * k;
@@ -1133,7 +1392,7 @@ export class Scene3D {
   dispose() {
     cancelAnimationFrame(this.raf);
     const el = this.renderer.domElement;
-    el.removeEventListener('pointerdown', this.onDown);
+    el.removeEventListener('pointerdown', this.onDown, { capture: true });
     el.removeEventListener('pointermove', this.onMove);
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointercancel', this.onCancel);

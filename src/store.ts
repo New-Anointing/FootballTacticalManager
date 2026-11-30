@@ -22,6 +22,8 @@ export interface Settings {
   showPrevStep: boolean;
   /** Show tactics in 3D (playback and viewing; editing is in 2D). */
   view3d?: boolean;
+  /** Show the free tactics board in 3D (editing is in 2D). */
+  board3d?: boolean;
 }
 
 interface State {

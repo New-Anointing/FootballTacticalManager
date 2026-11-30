@@ -1,10 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useBoards, useCurrentBoard, type BoardTool } from '../../boardStore';
 import { BoardCanvas } from './BoardCanvas';
 import { BoardPanel } from './BoardPanel';
 import { BoardSidebar } from './BoardSidebar';
 import { BoardToolbar } from './BoardToolbar';
 import { exportSvgPng } from './exportPng';
+import { useStore } from '../../store';
+import type { Board } from '../../model/board';
+
+const Board3D = lazy(() => import('./Board3D'));
+
+/** The board as the user chose to see it: the 2D editor, or the 3D view (loaded on demand). */
+function BoardView({ board, svgRef }: { board: Board; svgRef: React.RefObject<SVGSVGElement> }) {
+  const in3d = useStore((s) => !!s.settings.board3d);
+  if (!in3d) return <BoardCanvas board={board} svgRef={svgRef} />;
+  return (
+    <Suspense fallback={<div className="pitch3d-loading">Loading the 3D view…</div>}>
+      <Board3D board={board} />
+    </Suspense>
+  );
+}
 
 const KEYS: Record<string, BoardTool> = { v: 'select', p: 'pen', l: 'line', r: 'rect', e: 'ellipse', t: 'text', x: 'erase' };
 
@@ -57,7 +72,7 @@ function BoardPresent({ svgRef }: { svgRef: React.RefObject<SVGSVGElement> }) {
       </div>
       <BoardToolbar compact />
       <div className="pitch-wrap">
-        <BoardCanvas board={board} svgRef={svgRef} />
+        <BoardView board={board} svgRef={svgRef} />
       </div>
     </div>
   );
@@ -67,6 +82,7 @@ function BoardPresent({ svgRef }: { svgRef: React.RefObject<SVGSVGElement> }) {
 export function BoardMode({ mobile }: { mobile: 'library' | 'board' | 'panel' }) {
   const board = useCurrentBoard();
   const presenting = useBoards((s) => s.presenting);
+  const in3d = useStore((s) => !!s.settings.board3d);
   const svgRef = useRef<SVGSVGElement>(null);
   const presentRef = useRef<SVGSVGElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +90,11 @@ export function BoardMode({ mobile }: { mobile: 'library' | 'board' | 'panel' })
 
   const exportPng = () => {
     const svg = svgRef.current;
-    if (!svg) return;
     setError(null);
+    if (!svg) {
+      setError('Switch the board to 2D to export it as a picture.');
+      return;
+    }
     exportSvgPng(svg, board.name).catch(() => setError('Could not export the board on this browser.'));
   };
 
@@ -87,7 +106,8 @@ export function BoardMode({ mobile }: { mobile: 'library' | 'board' | 'panel' })
       <section className="center">
         <BoardToolbar onExport={exportPng} />
         <div className="pitch-wrap board-wrap" data-tour="board-pitch">
-          <BoardCanvas board={board} svgRef={svgRef} />
+          {/* One 3D view at a time: Present shows its own. */}
+          {presenting && in3d ? null : <BoardView board={board} svgRef={svgRef} />}
           {error && <div className="caption">{error}</div>}
         </div>
         {board.notes && <div className="board-notes">{board.notes}</div>}
