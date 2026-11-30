@@ -16,5 +16,6 @@ function localApi(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localApi()],
-  test: { globals: true, environment: 'node' },
+  // Server tests hash real passwords (scrypt), which can take several seconds each on a busy machine.
+  test: { globals: true, environment: 'node', testTimeout: 30_000 },
 });
