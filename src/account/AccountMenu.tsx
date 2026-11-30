@@ -76,7 +76,10 @@ export function AccountMenu() {
       {open && (
         <div className="account-menu" role="menu">
           {user ? (
-            <div className="account-who"><small className="muted">Signed in as</small><b>{user.email}</b></div>
+            <div className="account-who">
+              <small className="muted">Signed in as</small><b>{user.email}</b>
+              {user.username && <small>@{user.username}</small>}
+            </div>
           ) : (
             <div className="account-who"><b>Not signed in</b></div>
           )}
@@ -89,6 +92,12 @@ export function AccountMenu() {
           {user ? (
             <>
               <button role="menuitem" onClick={() => void syncNow()} disabled={status === 'syncing'}>Sync now</button>
+              {user.username ? (
+                <button role="menuitem" onClick={() => { setOpen(false); location.hash = `#/u/${user.username}`; }}>My profile &amp; shares</button>
+              ) : null}
+              <button role="menuitem" onClick={() => { setOpen(false); set({ authDialog: 'profile' }); }}>
+                {user.username ? 'Edit profile' : 'Choose a username'}
+              </button>
               <button role="menuitem" onClick={() => { setOpen(false); set({ authDialog: 'password' }); }}>Password &amp; account</button>
               {user.isAdmin && (
                 <button role="menuitem" onClick={() => { setOpen(false); location.hash = '#/admin'; }}>Admin portal</button>
