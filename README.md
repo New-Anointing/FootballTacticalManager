@@ -49,6 +49,12 @@ A web app for coaches and managers to **design, animate and analyse football tac
   - *Quick tour* (2 min): the whole app, from the library to the analysis, the assistant coach and the board.
   - *Build your first tactic* (4 min, hands-on): it waits while you drag a player, add a step, draw a run and a pass, write a coaching note and press Play, then shows the analysis.
   - *The tactics board* (2 min): pieces, arrows and drawing, squad and bench, line-ups, boards, export and present.
+- **Accounts and sync (optional).** The app works fully without an account, saving in the browser as before. **Sign in** (top right) to create a free account with an email and password; your tactics and boards then sync to the account and appear on every device you sign in on.
+  - Changes go up a couple of seconds after you make them; the app checks for changes from other devices every minute, when you come back to the tab and when the connection returns. Working offline is fine: changes wait and sync on reconnect. The dot on the account button shows the status (green: up to date, amber: changes waiting or offline, red: a problem).
+  - If two devices edit the same tactic, the later edit wins; deleting on one device deletes everywhere. Built-in library tactics are never uploaded, and neither are settings or the Claude API key.
+  - The first time you sign in on a browser that already has work, the app asks whether to add it to your account. Signing out puts the browser's own work back.
+  - **Password & account** in the account menu changes the password (signing out your other devices) or deletes the account and everything in it. There is no password reset by email yet.
+- **Admin portal.** The account whose email matches the server's `ADMIN_EMAIL` setting gets **Admin portal** in its account menu (`#/admin`): totals (users, active in the last 7 and 30 days, tactics, boards), sign-ups per day for 90 days, a searchable, sortable user table with each user's tactics and boards and the option to disable, re-enable or delete an account, and recent activity (sign-ups, sign-ins, tactics and boards created). Passwords are never visible to anyone.
 - **Library.** Built-in tactics for every size of game, based on common coaching patterns and played against a defence that presses and tracks:
   - 4v4 wall pass and third-man run
   - futsal kick-off (ala isolation), futsal kick-in, and beating the press through the pivo
@@ -63,12 +69,26 @@ A web app for coaches and managers to **design, animate and analyse football tac
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 (no accounts: the app runs locally only)
+npm run dev:api    # the same, plus /api on an in-memory database to try accounts and sync
 npm test           # engine and analysis tests
 npm run build      # production build in dist/
 ```
 
 `scripts/tune-presets.ts` is a development tool that re-tunes the built-in tactics (release timing, step length and receiver positions) after engine changes: `npx vite-node scripts/tune-presets.ts [preset-key]`.
+
+## Server, database and accounts
+
+The site is hosted on Vercel. `api/index.ts` is a single serverless function that serves every `/api/*` route (see `vercel.json`); the code lives in `server/` and talks to Neon Postgres over Neon's HTTP driver. The tables are created automatically on the first request (`server/db.ts`).
+
+| Setting (Vercel environment variable) | Purpose |
+|---|---|
+| `FTM_DATABASE_URL` | Neon connection string (added by the Neon integration) |
+| `ADMIN_EMAIL` | The one email address whose account can open the admin portal |
+
+Security: passwords are hashed with scrypt (N=2^15, r=8); sessions are random tokens stored only as SHA-256 hashes and sent as `__Host-` cookies that are httpOnly, Secure and SameSite=Lax, lasting 30 days from last use; sign-in is limited to 8 failed tries per email and 30 per address every 15 minutes and sign-up to 10 per address per hour (counted in the database by hashed key); sign-in errors are the same for unknown emails and wrong passwords; state-changing requests must be JSON from the site's own origin; admin rights are checked on the server on every admin request; disabling an account signs it out everywhere. Tests (`server/__tests__`) run the real handlers against an in-memory Postgres (PGlite).
+
+Endpoints: `GET /api/health`, `GET /api/auth/me`, `POST /api/auth/signup|signin|signout|password|delete`, `POST /api/sync`, and for the admin `GET /api/admin/stats|users|events`, `POST /api/admin/users/:id` (disable/enable) and `DELETE /api/admin/users/:id`.
 
 ## Project layout
 
@@ -85,9 +105,13 @@ src/
     board/      the free tactics board: canvas, toolbar, squad/bench, properties, PNG export
   store.ts      Zustand store for animated tactics, with undo/redo, saved to localStorage
   boardStore.ts Zustand store for tactics boards (saved separately)
+  account/      account menu and dialogs, API client, sync engine (sync.ts) and its merge logic (syncLogic.ts)
+  admin/        admin portal (loaded only when opened)
   tutorial/     guided tours (tours.ts), spotlight overlay, welcome and help dialogs
   three/        3D view: scene (stadium, players with a running animation, ball, cameras),
                 pitch texture, and the camera / animation maths (views.ts)
+server/        API: auth, sessions and rate limits, sync, admin, schema (Postgres)
+api/           the Vercel function that hands /api requests to server/
 ```
 
 Coordinates are in metres. The home team (your team) always attacks to the right.
