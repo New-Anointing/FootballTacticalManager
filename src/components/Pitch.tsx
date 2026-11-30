@@ -464,8 +464,8 @@ export function Pitch({ tactic, states, frame, stepIndex, interactive }: Props) 
             pos={pos}
             r={r}
             color={pl.team === 'home' ? colors.home : colors.away}
-            selected={selectedPlayer === pl.id || toolSource === pl.id}
-            highlighted={highlight.includes(pl.id)}
+            selected={interactive && (selectedPlayer === pl.id || toolSource === pl.id)}
+            highlighted={interactive && highlight.includes(pl.id)}
             hasBall={editing && owner === pl.id}
             showLabel={settings.showLabels}
             onPointerDown={interactive && editing ? onPlayerDown(pl) : undefined}

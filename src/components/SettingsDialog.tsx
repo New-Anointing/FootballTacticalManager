@@ -2,13 +2,22 @@ import { useState } from 'react';
 import { AI_MODEL } from '../ai/config';
 import { useStore } from '../store';
 
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+export function SettingsDialog({ onClose, theme, onTheme }: { onClose: () => void; theme?: 'dark' | 'light'; onTheme?: (t: 'dark' | 'light') => void }) {
   const { settings, setSettings } = useStore();
   const [key, setKey] = useState(settings.apiKey);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Settings">
         <h1>Settings</h1>
+        {theme && onTheme && (
+          <div className="row tight settings-theme">
+            <span className="muted small">Appearance</span>
+            <span className="seg" role="group" aria-label="Appearance">
+              <button className={theme === 'dark' ? 'active' : ''} onClick={() => onTheme('dark')}>Dark</button>
+              <button className={theme === 'light' ? 'active' : ''} onClick={() => onTheme('light')}>Light</button>
+            </span>
+          </div>
+        )}
         <h2>Board</h2>
         <div className="row">
           <div>

@@ -7,6 +7,9 @@ import { BoardMode } from './components/board/BoardMode';
 import { HelpDialog, WelcomeDialog } from './tutorial/HelpDialog';
 import { TourOverlay } from './tutorial/TourOverlay';
 import { useTour } from './tutorial/tourStore';
+import { useAccount } from './account/accountStore';
+import { closePage, go, useRoute } from './social/route';
+import { ProfileDialog, ShareDialog } from './social/ShareDialog';
 import { CoachPanel } from './components/CoachPanel';
 import { EditPanel } from './components/EditPanel';
 import { Library } from './components/Library';
@@ -96,20 +99,8 @@ const Pitch3D = lazy(() => import('./components/Pitch3D'));
 // So is the admin portal, which only the admin ever opens.
 const AdminPortal = lazy(() => import('./admin/AdminPortal'));
 
-/** True while the address ends in #/admin. */
-function useAdminRoute(): [boolean, () => void] {
-  const [on, setOn] = useState(() => location.hash === '#/admin');
-  useEffect(() => {
-    const onHash = () => setOn(location.hash === '#/admin');
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-  const close = () => {
-    history.replaceState(null, '', location.pathname + location.search);
-    setOn(false);
-  };
-  return [on, close];
-}
+// Feed, profiles and shared tactics / boards, opened from links like #/s/<id>.
+const SocialPage = lazy(() => import('./social/SocialPages'));
 
 export default function App() {
   const { current, stepIndex, playbackView, time, tab, setTab, update, presenting, setPlaying, settings } = useStore();
@@ -129,7 +120,9 @@ export default function App() {
       return 'dark';
     }
   });
-  const [adminOpen, closeAdmin] = useAdminRoute();
+  const route = useRoute();
+  const [sharing, setSharing] = useState(false);
+  const authDialog = useAccount((s) => s.authDialog);
   usePlayback();
   useShortcuts();
   useEffect(() => startSync(), []);
@@ -179,10 +172,16 @@ export default function App() {
               {report.score} · {report.grade}
             </span>
           )}
+          <button onClick={() => { setPlaying(false); setSharing(true); }} title={`Share this ${mode === 'board' ? 'board' : 'tactic'} with other coaches`} data-tour="share" aria-label="Share">
+            <span aria-hidden>↗</span><span className="wide"> Share</span>
+          </button>
+          <button onClick={() => go('#/feed')} title="Feed: what the coaches you follow have shared" data-tour="feed" aria-label="Feed">
+            <span aria-hidden>☰</span><span className="wide"> Feed</span>
+          </button>
           <AccountMenu />
           <button className="help-btn" onClick={() => setHelpOpen(true)} title="Help and tutorials" aria-label="Help and tutorials" data-tour="help">?</button>
-          <button className="ghost" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle light / dark">{theme === 'dark' ? '☀' : '☾'}</button>
-          <button onClick={() => setShowSettings(true)}>Settings</button>
+          <button className="ghost wide" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle light / dark">{theme === 'dark' ? '☀' : '☾'}</button>
+          <button onClick={() => setShowSettings(true)} title="Settings" aria-label="Settings"><span className="narrow-inline" aria-hidden>⚙</span><span className="wide-inline">Settings</span></button>
         </div>
       </header>
       <nav className="mobile-tabs">
@@ -228,14 +227,21 @@ export default function App() {
       </main>
       )}
       {showNew && <NewTacticDialog onClose={() => { setShowNew(false); setMobile('board'); }} />}
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} theme={theme} onTheme={setTheme} />}
       {presenting && mode === 'tactics' && <PresentView />}
       {!welcomed && !touring && <WelcomeDialog />}
       {helpOpen && <HelpDialog />}
       <TourOverlay />
-      {adminOpen && (
+      {sharing && <ShareDialog kind={mode === 'board' ? 'board' : 'tactic'} item={mode === 'board' ? board : current} onClose={() => setSharing(false)} />}
+      {authDialog === 'profile' && <ProfileDialog />}
+      {route.page === 'admin' && (
         <Suspense fallback={<div className="admin"><p className="muted" style={{ padding: 20 }}>Loading…</p></div>}>
-          <AdminPortal onClose={closeAdmin} />
+          <AdminPortal onClose={closePage} />
+        </Suspense>
+      )}
+      {route.page !== 'app' && route.page !== 'admin' && (
+        <Suspense fallback={<div className="social"><p className="muted" style={{ padding: 20 }}>Loading…</p></div>}>
+          <SocialPage route={route} />
         </Suspense>
       )}
     </div>

@@ -249,7 +249,8 @@ function usePortrait(ref: React.RefObject<SVGSVGElement>): boolean {
   return portrait;
 }
 
-export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.RefObject<SVGSVGElement> }) {
+/** `readOnly`: just show the board (e.g. someone else's shared board); nothing can be picked, moved or drawn. */
+export function BoardCanvas({ board, svgRef, readOnly }: { board: Board; svgRef?: React.RefObject<SVGSVGElement>; readOnly?: boolean }) {
   const p = pitchFor(board.format);
   const small = board.format <= 5;
   const r = pieceRadius(board);
@@ -266,7 +267,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
     tool, place, arrowStyle, color, selection, select, movePieces, addPiece, addDrawing, moveDrawing, removeItems, setTool, benchMember,
   } = useBoards();
   const [act, setAct] = useState<Interaction | null>(null);
-  const selected = new Set(selection);
+  const selected = new Set(readOnly ? [] : selection);
   const upright = vertical ? 'rotate(90)' : '';
   const content = vertical ? `matrix(0 -1 1 0 0 ${p.length})` : undefined;
 
@@ -301,6 +302,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onBackgroundDown = (e: RPointerEvent) => {
+    if (readOnly) return;
     if (e.button !== 0) return;
     const pt = toPitch(e);
     if (tool === 'place' && place) {
@@ -324,6 +326,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onPieceDown = (pc: BoardPiece) => (e: RPointerEvent) => {
+    if (readOnly) return;
     if (e.button !== 0) return;
     e.stopPropagation();
     if (tool === 'erase') {
@@ -348,6 +351,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onDrawingDown = (d: BoardDrawing) => (e: RPointerEvent) => {
+    if (readOnly) return;
     if (e.button !== 0) return;
     if (tool === 'erase') {
       e.stopPropagation();
@@ -362,6 +366,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onMove = (e: RPointerEvent) => {
+    if (readOnly) return;
     if (!act) {
       if (tool === 'erase' && e.buttons === 1) {
         // Scrub over drawings with the eraser held down.
@@ -383,6 +388,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onUp = (e: RPointerEvent) => {
+    if (readOnly) return;
     if (!act) return;
     const pt = toPitch(e);
     if (act.kind === 'pieces') {
@@ -435,12 +441,14 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   };
 
   const onDragOver = (e: DragEvent) => {
+    if (readOnly) return;
     if (e.dataTransfer.types.includes(DND_SQUAD) || e.dataTransfer.types.includes(DND_PIECE)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     }
   };
   const onDrop = (e: DragEvent) => {
+    if (readOnly) return;
     const pt = toPitch(e);
     const member = e.dataTransfer.getData(DND_SQUAD);
     const piece = e.dataTransfer.getData(DND_PIECE);
@@ -467,7 +475,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   // Pieces stack: equipment first, then players, the ball on top.
   const order: Record<string, number> = { goal: 0, mannequin: 1, cone: 2, pole: 3, player: 4, ball: 5 };
   const pieces = [...board.pieces].sort((a, b) => order[a.kind] - order[b.kind]);
-  const drawingEvents = tool === 'select' || tool === 'erase';
+  const drawingEvents = !readOnly && (tool === 'select' || tool === 'erase');
   const preview: BoardDrawing | null =
     act?.kind === 'stroke'
       ? { id: 'preview', kind: tool === 'arrow' ? 'arrow' : 'pen', points: act.points, color, style: arrowStyle }
@@ -478,7 +486,7 @@ export function BoardCanvas({ board, svgRef }: { board: Board; svgRef?: React.Re
   return (
     <svg
       ref={ref}
-      className={`board-svg tool-${tool}`}
+      className={`board-svg tool-${readOnly ? 'view' : tool}`}
       viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
       preserveAspectRatio="xMidYMid meet"
       fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"

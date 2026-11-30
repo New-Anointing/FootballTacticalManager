@@ -55,7 +55,12 @@ A web app for coaches and managers to **design, animate and analyse football tac
   - If two devices edit the same tactic, the later edit wins; deleting on one device deletes everywhere. Built-in library tactics are never uploaded, and neither are settings or the Claude API key.
   - The first time you sign in on a browser that already has work, the app asks whether to add it to your account. Signing out puts the browser's own work back.
   - **Password & account** in the account menu changes the password (signing out your other devices) or deletes the account and everything in it. There is no password reset by email yet.
-- **Admin portal.** The account whose email matches the server's `ADMIN_EMAIL` setting gets **Admin portal** in its account menu (`#/admin`): totals (users, active in the last 7 and 30 days, tactics, boards), sign-ups per day for 90 days, a searchable, sortable user table with each user's tactics and boards and the option to disable, re-enable or delete an account, and recent activity (sign-ups, sign-ins, tactics and boards created). Passwords are never visible to anyone.
+- **Sharing with other coaches.** No more sending JSON files: press **Share** (top bar) in Tactics or Board mode to share what you have open.
+  - First choose a **username** (3–20 letters, numbers or underscores), and optionally a display name and short bio, from the account menu (**Choose a username / Edit profile**). Your email is never shown to anyone.
+  - Pick who can see it: **Public** (on your profile and in your followers' feeds), **Followers only** (signed-in followers) or **Unlisted** (anyone with the link). A share is a copy of the tactic or board as it was when you shared it; **Update share** republishes your latest version, and you can change who can see it or **Stop sharing** at any time (the link then says it is no longer shared).
+  - Each share has a link (`#/s/<id>`) with **Copy link**. Public and unlisted links open for anyone, even without an account. A shared tactic opens read-only and can be played in 2D or 3D with its steps and analysis; a board opens read-only. **Save a copy** adds it to your own tactics or boards (into this browser when signed out, synced when signed in) without replacing what you have open. Shares can be liked, and show how many times they were saved.
+  - **Feed** (top bar, `#/feed`) lists recent shares from people you follow, newest first; **Discover** lists everyone's public shares. Find coaches by username or name there, open their profile (`#/u/<username>`) to see their shares and follower counts, and **Follow** them.
+- **Admin portal.** The account whose email matches the server's `ADMIN_EMAIL` setting gets **Admin portal** in its account menu (`#/admin`): totals (users, active in the last 7 and 30 days, tactics, boards), sign-ups per day for 90 days, a searchable, sortable user table with each user's tactics and boards and the option to disable, re-enable or delete an account, and recent activity (sign-ups, sign-ins, tactics and boards created, shares and follows). It also counts shares, follows and profiles, and lists recent shares with their owner, with a **Remove** button that takes a share down. Passwords are never visible to anyone.
 - **Library.** Built-in tactics for every size of game, based on common coaching patterns and played against a defence that presses and tracks:
   - 4v4 wall pass and third-man run
   - futsal kick-off (ala isolation), futsal kick-in, and beating the press through the pivo
@@ -89,7 +94,9 @@ The site is hosted on Vercel. `api/index.ts` is a single serverless function tha
 
 Security: passwords are hashed with scrypt (N=2^15, r=8); sessions are random tokens stored only as SHA-256 hashes and sent as `__Host-` cookies that are httpOnly, Secure and SameSite=Lax, lasting 30 days from last use; sign-in is limited to 8 failed tries per email and 30 per address every 15 minutes and sign-up to 10 per address per hour (counted in the database by hashed key); sign-in errors are the same for unknown emails and wrong passwords; state-changing requests must be JSON from the site's own origin; admin rights are checked on the server on every admin request; disabling an account signs it out everywhere. Tests (`server/__tests__`) run the real handlers against an in-memory Postgres (PGlite).
 
-Endpoints: `GET /api/health`, `GET /api/auth/me`, `POST /api/auth/signup|signin|signout|password|delete`, `POST /api/sync`, and for the admin `GET /api/admin/stats|users|events`, `POST /api/admin/users/:id` (disable/enable) and `DELETE /api/admin/users/:id`.
+Sharing (`server/social.ts`): every permission is decided on the server from the session. Followers-only shares need a signed-in follower; only the owner can update or stop a share; disabled accounts' profiles and shares disappear. Shared data is rebuilt from the known fields of a tactic or board only (`server/shareData.ts`), so settings, API keys and anything else are never stored, and is capped at 512 KB and 300 live shares per user. Sharing and share updates are limited to 60 an hour per user, follows and unfollows to 60, likes to 200 and profile changes to 20. Public answers never include email addresses. Deleting an account deletes its shares, follows and likes.
+
+Endpoints: `GET /api/health`, `GET /api/auth/me`, `POST /api/auth/signup|signin|signout|password|delete`, `POST /api/sync`; sharing: `GET|POST /api/profile`, `GET /api/users?q=`, `GET /api/users/:username` (+ `/shares`, `/followers`, `/following`), `POST|DELETE /api/users/:username/follow`, `POST /api/shares`, `GET /api/shares/mine`, `GET|POST|DELETE /api/shares/:id`, `POST|DELETE /api/shares/:id/like`, `POST /api/shares/:id/saved`, `GET /api/feed`, `GET /api/discover` (lists take `?before=<next>` to page); and for the admin `GET /api/admin/stats|users|events|shares`, `POST /api/admin/users/:id` (disable/enable), `DELETE /api/admin/users/:id` and `DELETE /api/admin/shares/:id`.
 
 ## Project layout
 
@@ -108,12 +115,14 @@ src/
   boardStore.ts Zustand store for tactics boards (saved separately)
   account/      account menu and dialogs, API client, sync engine (sync.ts) and its merge logic (syncLogic.ts)
   admin/        admin portal (loaded only when opened)
+  social/       sharing: share and profile dialogs, routes (#/feed, #/u/…, #/s/…), and the feed,
+                profile and shared-item pages (loaded only when opened)
   tutorial/     guided tours (tours.ts), spotlight overlay, welcome and help dialogs
   three/        3D view: scene (stadium, players with a running animation, ball, cameras),
                 pitch texture, and the camera / animation maths (views.ts)
                 boardScene.ts maps a board to the scene; marksTexture.ts paints its drawings
                 (geometry shared with the 2D board in model/boardDraw.ts)
-server/        API: auth, sessions and rate limits, sync, admin, schema (Postgres)
+server/        API: auth, sessions and rate limits, sync, profiles / follows / shares, admin, schema (Postgres)
 api/           the Vercel function that hands /api requests to server/
 ```
 

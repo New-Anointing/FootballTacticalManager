@@ -32,7 +32,7 @@ interface AccountState {
   pending: number;
   /** The empty starter board shown until the account's boards arrive; never uploaded unless edited. */
   placeholderBoard?: string;
-  authDialog?: 'signin' | 'signup' | 'password';
+  authDialog?: 'signin' | 'signup' | 'password' | 'profile';
   set: (s: Partial<AccountState>) => void;
 }
 

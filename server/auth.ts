@@ -9,6 +9,8 @@ export interface User {
   created_at: number;
   last_active_at: number;
   disabled: boolean;
+  username?: string | null;
+  display_name?: string | null;
 }
 
 /** What the browser is told about the signed-in user. */
@@ -16,6 +18,9 @@ export interface PublicUser {
   id: string;
   email: string;
   isAdmin: boolean;
+  /** Public name, once chosen (see server/social.ts). */
+  username: string | null;
+  displayName: string | null;
 }
 
 const SESSION_DAYS = 30;
@@ -49,7 +54,9 @@ export function isAdmin(user: Pick<User, 'email' | 'disabled'>, env: Env): boole
   return !!admin && !user.disabled && user.email === admin;
 }
 
-export const toPublic = (u: User, env: Env): PublicUser => ({ id: u.id, email: u.email, isAdmin: isAdmin(u, env) });
+export const toPublic = (u: User, env: Env): PublicUser => ({
+  id: u.id, email: u.email, isAdmin: isAdmin(u, env), username: u.username ?? null, displayName: u.display_name ?? null,
+});
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('base64url');
 
@@ -92,7 +99,7 @@ export async function getSession(ctx: Ctx, req: Request): Promise<Session | unde
   const tokenHash = hashToken(token);
   const now = ctx.now();
   const rows = await ctx.db.query<User & { last_seen_at: number }>(
-    `SELECT u.id, u.email, u.created_at, u.last_active_at, u.disabled, s.last_seen_at
+    `SELECT u.id, u.email, u.created_at, u.last_active_at, u.disabled, u.username, u.display_name, s.last_seen_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > $2 AND NOT u.disabled`,
     [tokenHash, now],
@@ -160,7 +167,7 @@ export async function signIn(ctx: Ctx, req: Request): Promise<Response> {
 
   const rows = email
     ? await ctx.db.query<User & { password_hash: string | null }>(
-        'SELECT id, email, password_hash, created_at, last_active_at, disabled FROM users WHERE email = $1',
+        'SELECT id, email, password_hash, created_at, last_active_at, disabled, username, display_name FROM users WHERE email = $1',
         [email],
       )
     : [];
@@ -182,7 +189,10 @@ export async function signIn(ctx: Ctx, req: Request): Promise<Response> {
   await pruneAttempts(ctx);
   await logEvent(ctx, row.id, 'signin');
   const cookie = await startSession(ctx, req, row.id);
-  const user: User = { id: row.id, email: row.email, created_at: Number(row.created_at), last_active_at: now, disabled: false };
+  const user: User = {
+    id: row.id, email: row.email, created_at: Number(row.created_at), last_active_at: now, disabled: false,
+    username: row.username, display_name: row.display_name,
+  };
   return withCookies(json({ user: toPublic(user, ctx.env) }), [cookie]);
 }
 

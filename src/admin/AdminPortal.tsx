@@ -11,6 +11,10 @@ interface Stats {
   active30: number;
   tactics: number;
   boards: number;
+  shares: number;
+  publicShares: number;
+  follows: number;
+  profiles: number;
   signups: { day: number; count: number }[];
 }
 interface AdminUser {
@@ -23,12 +27,23 @@ interface AdminUser {
   boards: number;
   isAdmin: boolean;
 }
+interface AdminShare {
+  id: string;
+  kind: 'tactic' | 'board';
+  name: string;
+  visibility: 'public' | 'followers' | 'unlisted';
+  publishedAt: number;
+  status: 'active' | 'stopped' | 'removed';
+  likes: number;
+  saves: number;
+  owner: { id: string; email: string; username: string | null };
+}
 interface AdminEvent {
   id: number;
   kind: string;
   at: number;
   email: string | null;
-  meta: { name?: string; email?: string } | null;
+  meta: { name?: string; email?: string; username?: string; kind?: string; visibility?: string; owner?: string } | null;
 }
 
 type SortKey = 'email' | 'created' | 'active' | 'tactics' | 'boards';
@@ -56,6 +71,11 @@ const EVENT_TEXT: Record<string, (e: AdminEvent) => string> = {
   admin_enabled_user: (e) => `enabled ${e.meta?.email ?? 'an account'}`,
   admin_deleted_user: () => 'deleted an account',
   account_deleted: () => 'An account was deleted by its owner',
+  profile_created: (e) => `chose the username @${e.meta?.username ?? ''}`,
+  followed: (e) => `followed @${e.meta?.username ?? ''}`,
+  share_created: (e) => `shared ${e.meta?.kind ?? 'something'} “${e.meta?.name || 'Untitled'}” (${e.meta?.visibility ?? ''})`,
+  share_stopped: () => 'stopped sharing something',
+  admin_removed_share: (e) => `removed the share “${e.meta?.name || 'Untitled'}” by ${e.meta?.owner ?? 'someone'}`,
 };
 
 function SignupsChart({ data }: { data: Stats['signups'] }) {
@@ -120,6 +140,7 @@ export default function AdminPortal({ onClose }: { onClose: () => void }) {
   const [stats, setStats] = useState<Stats>();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [events, setEvents] = useState<AdminEvent[]>([]);
+  const [shares, setShares] = useState<AdminShare[]>([]);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'created', dir: 'desc' });
@@ -128,11 +149,13 @@ export default function AdminPortal({ onClose }: { onClose: () => void }) {
   const load = useCallback(async () => {
     setError('');
     try {
-      const [s, u, e] = await Promise.all([
+      const [s, u, e, sh] = await Promise.all([
         api<Stats>('admin/stats'),
         api<{ users: AdminUser[] }>('admin/users'),
         api<{ events: AdminEvent[] }>('admin/events?limit=60'),
+        api<{ shares: AdminShare[] }>('admin/shares?limit=100'),
       ]);
+      setShares(sh.shares);
       setStats(s);
       setUsers(u.users);
       setEvents(e.events);
@@ -184,6 +207,19 @@ export default function AdminPortal({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const removeShare = async (sh: AdminShare) => {
+    if (!window.confirm(`Remove the share “${sh.name}” by ${sh.owner.email}? Its link will say it is no longer shared.`)) return;
+    setBusy(sh.id);
+    try {
+      await api(`admin/shares/${sh.id}`, { method: 'DELETE' });
+      await load();
+    } catch (ex) {
+      setError((ex as Error).message);
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
   const header = (key: SortKey, label: string, numeric = false) => (
     <th
       className={numeric ? 'num' : ''}
@@ -219,6 +255,8 @@ export default function AdminPortal({ onClose }: { onClose: () => void }) {
               <Tile label="Active, last 30 days" value={stats.active30} />
               <Tile label="Tactics" value={stats.tactics} />
               <Tile label="Boards" value={stats.boards} />
+              <Tile label="Shares" value={stats.shares} note={`${stats.publicShares} public`} />
+              <Tile label="Follows" value={stats.follows} note={`${stats.profiles} profiles`} />
             </section>
             <SignupsChart data={stats.signups} />
           </>
@@ -283,6 +321,36 @@ export default function AdminPortal({ onClose }: { onClose: () => void }) {
             </ul>
           </section>
         </div>
+        <section className="admin-users" aria-label="Shares">
+          <h2>Recent shares</h2>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr><th>Share</th><th>Owner</th><th>Visibility</th><th>Shared</th><th className="num">♥</th><th className="num">Saves</th><th><span className="sr-only">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                {shares.map((sh) => (
+                  <tr key={sh.id} className={sh.status !== 'active' ? 'disabled' : ''}>
+                    <td>
+                      {sh.status === 'active' ? <a href={`#/s/${sh.id}`}>{sh.name || 'Untitled'}</a> : sh.name || 'Untitled'}
+                      <span className="tag">{sh.kind}</span>
+                      {sh.status !== 'active' && <span className="tag">{sh.status}</span>}
+                    </td>
+                    <td>{sh.owner.email}{sh.owner.username && <div className="muted small">@{sh.owner.username}</div>}</td>
+                    <td>{sh.visibility}</td>
+                    <td title={dateTime(sh.publishedAt)}>{relative(sh.publishedAt)}</td>
+                    <td className="num">{sh.likes}</td>
+                    <td className="num">{sh.saves}</td>
+                    <td className="admin-row-actions">
+                      {sh.status === 'active' && <button className="danger" disabled={busy === sh.id} onClick={() => void removeShare(sh)}>Remove</button>}
+                    </td>
+                  </tr>
+                ))}
+                {!shares.length && <tr><td colSpan={7} className="muted">No shares yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </main>
     </div>
   );
